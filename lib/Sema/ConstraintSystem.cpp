@@ -471,10 +471,6 @@ void ConstraintSystem::recordPotentialThrowSite(
     ConstraintLocatorBuilder locator) {
   ASTContext &ctx = getASTContext();
 
-  // Only record potential throw sites when typed throws is enabled.
-  if (!ctx.LangOpts.hasFeature(Feature::FullTypedThrows))
-    return;
-
   // Catch node location is determined by the source location.
   auto sourceLoc = locator.getAnchor().getStartLoc();
   if (!sourceLoc)
@@ -489,13 +485,20 @@ void ConstraintSystem::recordPotentialThrowSite(
   if (Type explicitCaughtType = catchNode.getExplicitCaughtType(ctx))
     return;
 
-  // do..catch statements without an explicit `throws` clause do infer
-  // thrown types.
+  // do..catch statements without an explicit `throws` clause infer their
+  // thrown error type from the body. This matches the effect-based inference
+  // performed for do..catch in function bodies (TypeChecker::catchErrorType),
+  // so it is not gated behind the experimental FullTypedThrows feature.
   if (isa<DoCatchStmt *>(catchNode)) {
     PotentialThrowSite site{kind, type, getConstraintLocator(locator)};
     recordPotentialThrowSite(catchNode, site);
     return;
   }
+
+  // Inferring the thrown error type of a closure itself is still experimental
+  // and gated behind FullTypedThrows.
+  if (!ctx.LangOpts.hasFeature(Feature::FullTypedThrows))
+    return;
 
   // Closures without an explicit `throws` clause, and which syntactically
   // appear that they can throw, do infer thrown types.
@@ -539,10 +542,11 @@ Type ConstraintSystem::getCaughtErrorType(CatchNode catchNode) {
     return closureTy->getEffectiveThrownErrorTypeOrNever();
   }
 
-  if (!ctx.LangOpts.hasFeature(Feature::FullTypedThrows))
-    return ctx.getErrorExistentialType();
-
-  // Handle inference of caught error types.
+  // Handle inference of caught error types. This applies to do..catch
+  // statements regardless of the FullTypedThrows feature, matching the
+  // effect-based inference in TypeChecker::catchErrorType. Throw sites are
+  // recorded for do..catch nodes unconditionally (and for closures only when
+  // the feature is enabled), so this inference has the sites it needs.
 
   // Collect all of the potential throw sites for this catch node.
   SmallVector<PotentialThrowSite, 2> throwSites;

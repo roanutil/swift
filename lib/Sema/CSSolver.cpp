@@ -402,10 +402,22 @@ void ConstraintSystem::replaySolution(const Solution &solution,
       setCaseLabelItemInfo(info.first, info.second);
   }
 
-  auto sites = ArrayRef(solution.potentialThrowSites);
-  ASSERT(sites.size() >= potentialThrowSites.size());
-  for (const auto &site : sites.slice(potentialThrowSites.size())) {
-    recordPotentialThrowSite(site.first, site.second);
+  // Record the potential throw sites from this solution. When merging the
+  // partial solutions of independent components (see SplitterStep), the
+  // solutions are replayed into the same scope in sequence, and each
+  // contributes its own, possibly disjoint, set of throw sites; we therefore
+  // cannot assume one solution's sites are a prefix of the ones already
+  // recorded. Append any site we have not already recorded, identifying a site
+  // by its catch node and locator. This only ever appends, so the solver trail
+  // can still undo these changes in LIFO order.
+  for (const auto &site : solution.potentialThrowSites) {
+    bool alreadyRecorded = llvm::any_of(
+        potentialThrowSites, [&](const auto &existing) {
+          return existing.first == site.first &&
+                 existing.second.locator == site.second.locator;
+        });
+    if (!alreadyRecorded)
+      recordPotentialThrowSite(site.first, site.second);
   }
 
   for (auto param : solution.isolatedParams) {

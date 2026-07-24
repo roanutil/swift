@@ -914,13 +914,22 @@ private:
                      dyn_cast_or_null<DoCatchStmt>(parent.dyn_cast<Stmt *>())) {
         contextualTy = cs.getCaughtErrorType(doCatch);
 
-        // A non-exhaustive do..catch statement is a potential throw site.
+        // A non-exhaustive do..catch statement is a potential throw site. This
+        // uses the inferred caught error type (which may be 'Never' if the body
+        // cannot throw), so record it before the 'Never' adjustment below.
         if (caseStmt == doCatch->getCatches().back() &&
             !doCatch->isSyntacticallyExhaustive()) {
           cs.recordPotentialThrowSite(
               PotentialThrowSite::NonExhaustiveDoCatch, contextualTy,
               cs.getConstraintLocator(doCatch));
         }
+
+        // If the do..catch body cannot throw, the inferred caught error type is
+        // 'Never'. For the purpose of type-checking the catch patterns, treat
+        // it as 'any Error' so that exhaustive catches continue to type-check
+        // (matching StmtChecker::visitDoCatchStmt in TypeCheckStmt.cpp).
+        if (contextualTy->isNever())
+          contextualTy = cs.getASTContext().getErrorExistentialType();
       } else {
         hadError = true;
         return;
